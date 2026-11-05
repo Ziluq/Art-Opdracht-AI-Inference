@@ -385,6 +385,22 @@ def test_failed_redownload_after_cache_removal_is_not_seen_as_complete(client, w
     assert world.loads[-1] == (MODEL_A, False)
 
 
+def test_damaged_cache_is_downloaded_again_instead_of_failing_forever(client, world, monkeypatch):
+    client.post("/v1/images/generations", json=body())
+    client.post("/v1/unload")
+    original = server.load_pipeline
+
+    def broken_cache(model, local_only):
+        if local_only:
+            raise OSError("Cannot find an appropriate cached snapshot folder")
+        return original(model, local_only)
+
+    monkeypatch.setattr(server, "load_pipeline", broken_cache)
+    assert client.post("/v1/images/generations", json=body()).status_code == 200
+    assert world.loads[-1] == (MODEL_A, False)
+    assert client.get("/v1/models").json()["data"][0]["id"] == MODEL_A
+
+
 def test_status_reports_downloading_while_loading_a_new_model(client, world, monkeypatch):
     seen = []
     original = server.load_pipeline

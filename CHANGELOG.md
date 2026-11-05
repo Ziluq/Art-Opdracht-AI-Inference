@@ -1,6 +1,24 @@
 # Changelog
 Newest version at the top. One version per shipped change, numbered V1, V2, V3, ...
 
+## V4 - 2026-11-05
+- New `docs/API.md`: every endpoint with fields, limits, responses, the 200/202 polling flow, node
+  choice with `/v1/status`, and all error codes. Written from `app/server.py`.
+- README: the API parts (making images, LoRA, node choice, training/unload, error table) moved to
+  `docs/API.md`, so they live in one place. README keeps a short example and a link.
+
+## V3 - 2026-11-05
+- Folder structure: `server.py` and `requirements.txt` moved to `app/`; tests, `conftest.py` and
+  `e2e_check.py` moved to `tests/`; `requirements-dev.txt` became `tests/requirements.txt`. The root keeps
+  only Docker files, docs and config. Inside the image nothing changed (`/app/server.py`).
+- Updated: `Dockerfile` COPY paths, `.dockerignore`, `tests/conftest.py` (adds `app/` to `sys.path`),
+  README (new "Mappen" table and test commands).
+- `Engine._ensure_loaded`: when a model marked as downloaded no longer loads from the cache (damaged or
+  partly cleaned up), it is downloaded again once instead of failing with `model_load_failed` forever.
+- `tests/conftest.py` also sets `HF_HOME`: the integration tests imported diffusers before `server.py`
+  set it, so they read the wrong cache.
+- Check: `pytest tests` from the repo root (94 passed). Docker image not rebuilt: Docker Desktop was reset.
+
 ## V2 - 2026-11-05
 - Tested every endpoint on a real GPU (RX 7800 XT, Docker Desktop on Windows 10, profile `amd-wsl`)
   with FLUX.2 klein 4B, SD 1.5 and real ai-toolkit LoRAs. New `e2e_check.py` repeats that test on any

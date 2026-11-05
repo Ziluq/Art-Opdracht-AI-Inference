@@ -286,7 +286,18 @@ class Engine:
                 _marker(model).unlink(missing_ok=True)
                 check_repo(model)
             # Once complete it never needs Hugging Face again, also when that is down.
-            pipe = load_pipeline(model, local_only=downloaded)
+            try:
+                pipe = load_pipeline(model, local_only=downloaded)
+            except Exception as exc:
+                if not downloaded or is_oom(exc):
+                    raise
+                # The cache was damaged, e.g. cleaned up by hand: fetch the missing files once.
+                log.warning("cached copy of %s does not load, downloading it again", model)
+                _marker(model).unlink(missing_ok=True)
+                downloaded = False
+                job.status = "downloading"
+                check_repo(model)
+                pipe = load_pipeline(model, local_only=False)
             mark_downloaded(model)
             job.status = "loading"
             place_on_gpu(pipe, level)

@@ -5,6 +5,18 @@ De API lijkt op die van OpenAI en Together. Eén container hoort bij één GPU e
 
 Trainen hoort hier niet bij: dat doet de aparte `ai-toolkit`-image.
 
+## Mappen
+
+| Pad | Inhoud |
+|---|---|
+| `app/` | De server (`server.py`) en de pakketten voor de image (`requirements.txt`) |
+| `docs/API.md` | Beschrijving van alle API-endpoints |
+| `tests/` | Tests zonder GPU, tests met echte diffusers, en `e2e_check.py` voor een echte GPU |
+| `Dockerfile`, `compose.yaml` | Image bouwen en starten, met de profielen `nvidia`, `amd` en `amd-wsl` |
+| `.env.example` | Voorbeeld voor `.env` (API-sleutel, TLS) |
+| `memory/` | Notities voor Claude over hoe de code in elkaar zit |
+| `certs/`, `.env` | Je eigen certificaat en sleutel, niet in git |
+
 ## Starten
 
 ```bash
@@ -43,104 +55,16 @@ sudo chown 1000:1000 certs/key.pem && chmod 600 certs/key.pem    # de container 
 Geef `cert.pem` aan de backend, bijvoorbeeld `requests.post(..., verify="cert.pem")`. De `-k` in de
 curl-voorbeelden slaat die controle over: gebruik buiten testen `--cacert certs/cert.pem`.
 
-## Een beeld maken
+## API
 
-Alles behalve `/health` vraagt `Authorization: Bearer <API_KEY>`.
-
-```bash
-curl -k https://localhost:8000/v1/images/generations \
-  -H "Authorization: Bearer $API_KEY" -H "Content-Type: application/json" \
-  -d '{"model": "stable-diffusion-v1-5/stable-diffusion-v1-5", "prompt": "a red cat", "size": "512x512"}'
-```
-
-| Veld | Verplicht | Betekenis |
-|---|---|---|
-| `model` | ja | Hugging Face-repo. Wordt zelf gedownload als die er nog niet staat |
-| `prompt` | ja | Maximaal 4000 tekens |
-| `n` | | Aantal beelden, 1 tot 4 |
-| `size` of `width` + `height` | | Bijvoorbeeld `"1024x1024"`. Maximaal 2048, deelbaar door 8 |
-| `steps`, `seed`, `guidance_scale`, `negative_prompt` | | Niet ingevuld betekent de standaard van het model |
-| `image_loras` | | Maximaal 3: `[{"path": "<lora id>", "scale": 0.8}]`, `scale` van 0 tot 4 |
-| `response_format` | | Alleen `b64_json` |
-
-Niet elk model kent elk veld. Stuur je er een die het model niet kent, dan krijg je `unsupported_param`.
-Onbekende velden geven altijd een fout, zodat een typfout niet stil een verkeerd beeld oplevert.
-
-### Antwoord: altijd binnen 30 seconden
-
-- **Klaar:** `200` met `{"id", "created", "model", "object": "list", "data": [{"index", "b64_json"}]}`.
-- **Nog bezig:** `202` met `{"id", "status", "queue_position", "data": []}`. De taak loopt door.
-
-`status` is `queued`, `downloading`, `loading` of `generating`. Daarom is een client dit:
-
-```python
-r = requests.post(f"{node}/v1/images/generations", json=body, headers=auth)
-while r.status_code == 202:
-    time.sleep(2)
-    r = requests.get(f"{node}/v1/images/generations/{r.json()['id']}", headers=auth)
-r.raise_for_status()
-image_bytes = base64.b64decode(r.json()["data"][0]["b64_json"])
-```
-
-Blijf vragen: een wachtende taak waar 5 minuten niemand naar vraagt, wordt overgeslagen. Een resultaat
-blijft 10 minuten bewaard.
-
-**OpenAI-SDK:** werkt met `OpenAI(base_url=f"{node}/v1", api_key=...)` en
-`client.images.generate(model=..., prompt=..., extra_body={"image_loras": [...]})`. De SDK kent geen
-`202`: bij een lange taak is `data` leeg en moet je zelf de GET doen.
-
-## LoRA gebruiken
-
-De backend stuurt de LoRA zelf naar de node. Er is dus geen URL die iemand kan onderscheppen, en de
-node hoeft de backend nooit te bereiken.
+Volledige beschrijving van alle endpoints, velden, antwoorden en foutcodes: [docs/API.md](docs/API.md).
 
 ```bash
-curl -k https://localhost:8000/v1/loras -H "Authorization: Bearer $API_KEY" \
-  --data-binary @my_lora.safetensors
-# {"id": "<sha256>", "object": "lora", "bytes": 12345}
+curl -k https://localhost:8000/v1/images/generations   -H "Authorization: Bearer $API_KEY" -H "Content-Type: application/json"   -d '{"model": "stable-diffusion-v1-5/stable-diffusion-v1-5", "prompt": "a red cat", "size": "512x512"}'
 ```
 
-Gebruik dat `id` als `path` in `image_loras`. Het is de SHA-256 van het bestand, dus je kunt het ook
-zelf uitrekenen.
-
-- **`404 lora_not_found`:** opnieuw uploaden en de aanvraag nog eens sturen. Dit gebeurt na een herstart
-  of als de oudste LoRA plaats moest maken.
-- **Verwijderen:** `DELETE /v1/loras/{id}` op **elke** node. Mag je veilig herhalen.
-- **Alleen `.safetensors`**, maximaal 1 GB. De LoRA staat in het geheugen (tmpfs), niet op schijf.
-- **Zet swap uit op gehuurde nodes:** anders kan tmpfs toch op schijf komen. De beheerder van een node
-  kan in theorie in het geheugen kijken.
-
-## Node kiezen
-
-De server kiest geen node, dat doet de backend met deze twee endpoints:
-
-```jsonc
-// GET /v1/status
-{ "state": "generating",     // idle | downloading | loading | generating | unloading
-  "loaded_model": "black-forest-labs/FLUX.2-klein-4B",
-  "offload": "none",         // none | model | sequential, hoe verder hoe trager
-  "queue": ["stabilityai/stable-diffusion-xl-base-1.0"],   // wachtende modellen, null = unload
-  "loras": ["<sha256>"],
-  "gpu": { "name": "...", "vram_total_mb": 24576, "vram_used_mb": 13100 } }
-
-// GET /v1/models: wat er volledig gedownload is, zoals `ollama list`
-{ "object": "list",
-  "data": [{ "id": "black-forest-labs/FLUX.2-klein-4B", "object": "model", "size_mb": 13300, "loaded": true }] }
-```
-
-Een goede keuze: de node waar het laatste model in `queue` (of anders `loaded_model`) al hetzelfde is,
-met de kortste `queue`. Daarna een node waar het model in `/v1/models` staat. Een nieuw model
-downloaden houdt die GPU lang bezig.
-
-## Training op dezelfde GPU
-
-Een GPU kan niet goed tegelijk trainen en genereren.
-
-1. Stuur zolang geen aanvragen naar die GPU.
-2. `POST /v1/unload`. Dit sluit aan in de wachtrij en geeft `200` of `202`, net als een beeld.
-3. Start de training pas na de `200`.
-
-Na de training werkt de eerste aanvraag gewoon weer: die laadt het model opnieuw.
+Duurt een taak langer dan 30 seconden, dan krijg je `202` met een `id`. Vraag daarmee het resultaat op,
+zie [Lange taken](docs/API.md#lange-taken-200-of-202).
 
 ## Model past niet op de GPU
 
@@ -156,31 +80,6 @@ stap, en onthoudt welke stap werkte per model en beeldformaat:
 Past het op geen enkele stap, dan krijg je `gpu_out_of_memory`. Bij `sequential` moet het model in het
 gewone geheugen passen. Past dat niet, dan stopt de container en start hij vanzelf opnieuw. De client
 krijgt dan `job_not_found` en kan de aanvraag nog eens sturen.
-
-## Fouten
-
-Altijd in de vorm `{"error": {"message", "type", "code"}}`.
-
-| Code | Status | Wat te doen |
-|---|---|---|
-| `invalid_api_key` | 401 | Sleutel controleren |
-| `invalid_request`, `not_found` | 400, 404, 405 | Aanvraag aanpassen |
-| `unsupported_param` | 400 | Dit model kent dat veld niet: weglaten |
-| `model_not_found` | 404 | Repo bestaat niet of is privé |
-| `model_gated` | 403 | Toegang vragen op Hugging Face en `HF_TOKEN` zetten |
-| `model_unsupported` | 400 | Geen diffusers-repo met safetensors, of geen tekst-naar-beeld |
-| `model_download_failed` | 502 | Nog eens proberen, de download gaat verder waar hij was |
-| `model_load_failed` | 502 | Serverlog bekijken |
-| `lora_not_found` | 404 | Opnieuw uploaden |
-| `lora_incompatible` | 422 | LoRA hoort bij een ander basismodel |
-| `invalid_lora`, `lora_too_large`, `length_required` | 422, 413, 411 | Bestand controleren |
-| `job_not_found` | 404 | Aanvraag opnieuw sturen |
-| `queue_full` | 503 | Andere node, of wachten (`Retry-After`) |
-| `gpu_out_of_memory` | 503 | Kleiner formaat of andere node |
-| `disk_full` | 507 | Ruimte maken, zie [Schijfruimte](#schijfruimte) |
-| `generation_failed` | 500 | Serverlog bekijken |
-
-Bij elke fout blijft de server draaien en wordt de volgende taak gewoon verwerkt.
 
 ## Modellen
 
@@ -243,17 +142,17 @@ In de backend verandert alleen de URL.
 ## Tests
 
 ```bash
-pip install -r requirements.txt -r requirements-dev.txt
-pytest test_server.py        # zonder GPU, torch of internet
+pip install -r app/requirements.txt -r tests/requirements.txt
+pytest tests/test_server.py        # zonder GPU, torch of internet
 
 pip install torch
-pytest test_integration.py   # echte diffusers met kleine modellen op de CPU, met internet
+pytest tests/test_integration.py   # echte diffusers met kleine modellen op de CPU, met internet
 ```
 
-Op een echte GPU test `e2e_check.py` alle endpoints en bewaart de beelden in `e2e_output/`:
+Op een echte GPU test `tests/e2e_check.py` alle endpoints en bewaart de beelden in `e2e_output/`:
 
 ```bash
-python e2e_check.py --key "$API_KEY" --cert certs/cert.pem \
+python tests/e2e_check.py --key "$API_KEY" --cert certs/cert.pem \
   --lora my_lora.safetensors --lora-prompt "<triggerwoord> een prompt die de LoRA laat zien" \
   --model2 hf-internal-testing/tiny-sdxl-pipe
 ```

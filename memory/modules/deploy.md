@@ -1,11 +1,12 @@
 # Deploy and tests
 
 ## Where things live
+- Layout: `app/` = server + image requirements, `tests/` = all tests + e2e script, root = Docker/docs
 - `Dockerfile` — build args `BASE_IMAGE`, `TORCH_INDEX`, `TORCH_VERSION`; no models in the image
 - `compose.yaml` — profiles `nvidia`, `amd`, `amd-wsl`; volume `inference-models`; tmpfs `/loras`
-- `requirements.txt` — pinned, no torch; `requirements-dev.txt` — pytest, httpx
-- `conftest.py` — points `MODELS_DIR`/`LORA_DIR` to a temp folder before `server` is imported
-- `test_server.py` — fake pipeline, no GPU/torch/internet; `test_integration.py` — real diffusers, tiny
+- `app/requirements.txt` — pinned, no torch; `tests/requirements.txt` — pytest, httpx
+- `tests/conftest.py` — adds `app/` to `sys.path`, points `MODELS_DIR`/`LORA_DIR` to a temp folder before `server` is imported
+- `tests/test_server.py` — fake pipeline, no GPU/torch/internet; `tests/test_integration.py` — real diffusers, tiny
   HF models on the CPU, needs internet
 
 ## Versions
@@ -17,7 +18,7 @@
 - RX 7800 XT, Windows 10, Docker Desktop, profile `amd-wsl`: works. librocdxg 1.2.2 is baked in.
 - SD 1.5 512x512, 20 steps: about 4 s. First image per new size: 1-3 min (kernel build, cached in
   `/models/amd-cache`). FLUX.2 klein 4B doesn't fit 16 GB: about 110 s per image (WSL copies 0.13 GB/s).
-- Image is 46 GB. `e2e_check.py` checks all endpoints against a running node.
+- Image is 46 GB. `tests/e2e_check.py` checks all endpoints against a running node.
 
 ## Test the image without a GPU
 `docker build --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cpu -t inference-server:test .`,

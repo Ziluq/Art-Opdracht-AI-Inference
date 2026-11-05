@@ -24,3 +24,7 @@
 - **2026-11-05** — On Windows an empty env var is removed, so `.env` wins over `VAR=`; use `--env-file`.
 - **2026-11-05** — The first `__call__` positional argument of Flux2KleinPipeline is `image`: always pass
   `prompt=` by name.
+- **2026-11-05** — A test that imports diffusers before `server.py` freezes huggingface_hub's cache path at
+  the default. `tests/conftest.py` must set `HF_HOME` itself.
+- **2026-11-05** — A completion marker can outlive a damaged HF cache. `_ensure_loaded` downloads again once
+  when a marked model fails to load from the cache.

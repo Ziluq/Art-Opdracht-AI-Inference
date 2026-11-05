@@ -1,6 +1,6 @@
 """Checks every endpoint of a running server on a real GPU. Only needs Python.
 
-python e2e_check.py --url https://localhost:8000 --key $API_KEY --cert certs/cert.pem \
+python tests/e2e_check.py --url https://localhost:8000 --key $API_KEY --cert certs/cert.pem \
     --lora my_lora.safetensors --model2 stabilityai/stable-diffusion-xl-base-1.0
 
 Saves the images in --out, so you can also look at them. Exit code 1 when a check fails.

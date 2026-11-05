@@ -1,4 +1,4 @@
-# Server (server.py)
+# Server (app/server.py)
 
 ## Where things live
 - `GenerateRequest`, `Lora` — request validation, `extra="forbid"`, `size` split into width/height
