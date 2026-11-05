@@ -1,0 +1,14 @@
+# torch is not here: the build differs per GPU, see the Dockerfile.
+# Pinned on purpose: LoRA loading is sensitive to the diffusers version.
+accelerate==1.15.0
+diffusers==0.42.1
+fastapi==0.162.0
+huggingface_hub==2.4.0
+numpy==2.5.4
+peft==0.21.2
+pillow==13.0.0
+protobuf==7.36.2
+safetensors==0.8.0
+sentencepiece==0.2.3
+transformers==5.22.1
+uvicorn==0.54.0

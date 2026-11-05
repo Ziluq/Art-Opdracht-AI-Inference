@@ -1,0 +1,38 @@
+# Changelog
+Newest version at the top. One version per shipped change, numbered V1, V2, V3, ...
+
+## V2 - 2026-11-05
+- Tested every endpoint on a real GPU (RX 7800 XT, Docker Desktop on Windows 10, profile `amd-wsl`)
+  with FLUX.2 klein 4B, SD 1.5 and real ai-toolkit LoRAs. New `e2e_check.py` repeats that test on any
+  node and saves the images.
+- `amd-wsl` profile: librocdxg is now inside the image (`ROCDXG_VERSION` build arg) and only
+  `/usr/lib/wsl` is mounted, so the host needs no ROCm. Works on Windows 10.
+- AMD profiles set `TORCH_ROCM_AOTRITON_ENABLE_EXPERIMENTAL=1`: without it attention asked for 8-16 GB
+  per image and ran out of memory. MIOpen/comgr kernel caches moved to `/models/amd-cache`, so a new
+  image size costs 1-3 minutes only once, not after every restart.
+- `Engine.generate`: the offload level is now remembered per model by job size (`too_big`), so a new
+  image size no longer reloads the model. On Windows loading "succeeds" and only generating fails.
+- `place_on_gpu`: skips the `none` level when the model is larger than free VRAM, instead of loading
+  it for minutes first.
+- `upload_lora`: a LoRA that can never fit no longer evicts all other LoRAs first (`_room_for`), and
+  413/507 are sent after reading the body, so clients see the error instead of a broken connection.
+- Expected load errors (wrong model name, no safetensors) no longer log a traceback.
+- 404/405 for unknown routes use the OpenAI error shape. Compose adds `no-new-privileges`.
+- Check: `pytest test_server.py test_integration.py` (93 passed) and
+  `python e2e_check.py --key $API_KEY --cert certs/cert.pem --lora <lora>`.
+
+## V1 - 2026-11-05
+- New image generation server in `server.py` (FastAPI): OpenAI/Together-style
+  `POST /v1/images/generations`, with `GET /v1/images/generations/{id}`, `POST`/`DELETE /v1/loras`,
+  `GET /v1/models`, `GET /v1/status`, `POST /v1/unload` and `GET /health`.
+- Requests answer within `WAIT_SECONDS` (30 s): `200` with the image or `202` with a job id to poll,
+  so no client or proxy timeouts. One `ThreadPoolExecutor` worker keeps jobs in order on the GPU.
+- `model` is any Hugging Face diffusers repo, downloaded on first use, safetensors only and no remote
+  code. A marker in `/models/ready/` separates complete downloads from half ones in the HF cache.
+- LoRAs are pushed to the node and live in a tmpfs (`/loras`), addressed by SHA-256. No URL fetching,
+  so no SSRF and no way to intercept a link. Always detached after a job in `Engine._run`.
+- `Engine.generate` retries on out of memory: none, then model offload, then sequential offload. It
+  remembers the level per model and image shape, so 16 GB nodes need no settings.
+- `Dockerfile` and `compose.yaml` with profiles `nvidia`, `amd` and `amd-wsl`: same code, `torch.cuda`
+  also works on ROCm builds.
+- Check: `pytest test_server.py test_integration.py`. Not yet run on a real GPU, see README "Tests".
