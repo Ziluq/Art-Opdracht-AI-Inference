@@ -1,6 +1,14 @@
 # Changelog
 Newest version at the top. One version per shipped change, numbered V1, V2, V3, ...
 
+## V5 - 2026-11-06
+- `docs/API.md` merged back into the README, so there is one file. The API reference is now the
+  section "API"; `docs/` is gone.
+- New README section "LoRA's": how the server handles LoRAs (tmpfs, eviction, detach after each job,
+  `lora_incompatible` only catches a different architecture, no owners) and what the backend must do
+  (one base model, training with `/v1/unload`, storage as `<sha256>.safetensors` plus a table, upload on
+  `lora_not_found`, delete on every node).
+
 ## V4 - 2026-11-05
 - New `docs/API.md`: every endpoint with fields, limits, responses, the 200/202 polling flow, node
   choice with `/v1/status`, and all error codes. Written from `app/server.py`.
