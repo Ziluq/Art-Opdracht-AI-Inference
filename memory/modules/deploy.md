@@ -11,7 +11,7 @@
     Native Linux with librocdxg inside is untested.
 - Images `jsimons/image-infrence-server:nvidia` / `:amd` (spelling as the user chose it), built and pushed by
   `push-nvidia.bat` / `push-amd.bat` (AMD build args live there now). `.bat` files are CRLF (`.gitattributes`).
-- Ollama/ai-toolkit bound to `STACK_BIND` (default 127.0.0.1). Extra GPU: name the service (`up -d inference`)
+- All ports (inference too) bound to `STACK_BIND` (default 127.0.0.1); SSL is done by a proxy, see decisions.md. Extra GPU: name the service (`up -d inference`)
   or Ollama/ai-toolkit start twice. Volume `inference-models` has a fixed name, shared by both files.
 - ai-toolkit's sqlite DB (`/app/ai-toolkit/aitk_db.db`, single file, tables made at build) is not persisted on
   purpose. Separate HF cache volume: sharing `inference-models` mixes root (ai-toolkit) and uid 1000 owners.

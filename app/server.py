@@ -636,7 +636,7 @@ def _startup_problems() -> list[str]:
     if not API_KEY:
         problems.append("API_KEY is not set.")
     if not (os.environ.get("TLS_CERT") and os.environ.get("TLS_KEY")) and os.environ.get("ALLOW_HTTP") != "1":
-        problems.append("Set TLS_CERT and TLS_KEY. ALLOW_HTTP=1 is only for local testing: "
+        problems.append("Set TLS_CERT and TLS_KEY, or ALLOW_HTTP=1 behind a TLS proxy or for local testing: "
                         "without TLS the LoRAs and the API key cross the network unencrypted.")
     if not is_tmpfs(LORA_DIR.resolve(), Path("/proc/mounts").read_text()):
         problems.append(f"LORA_DIR ({LORA_DIR}) must be a tmpfs, so LoRAs never reach the disk.")

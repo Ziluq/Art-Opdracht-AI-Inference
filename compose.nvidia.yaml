@@ -18,7 +18,8 @@ services:
     <<: [*stack, *gpu]
     image: jsimons/image-infrence-server:nvidia  # built and pushed by push-nvidia.bat
     ports:
-      - "${PORT:-8000}:8000"
+      # Only this machine by default. STACK_BIND=0.0.0.0 opens it to the network (for the proxy).
+      - "${STACK_BIND:-127.0.0.1}:${PORT:-8000}:8000"
     tmpfs:
       - /loras:size=${LORA_MEMORY:-8g},mode=700,uid=1000,gid=1000
     healthcheck:
@@ -29,19 +30,17 @@ services:
       start_period: 30s
     environment:
       API_KEY: ${API_KEY:?Set API_KEY in .env}
-      TLS_CERT: ${TLS_CERT:-}
-      TLS_KEY: ${TLS_KEY:-}
-      ALLOW_HTTP: ${ALLOW_HTTP:-}
+      # Plain HTTP: SSL is done by the proxy or tunnel in front of this server, see README.
+      ALLOW_HTTP: "1"
       HF_TOKEN: ${HF_TOKEN:-}
     volumes:
       - models:/models
-      - ./certs:/certs:ro
 
   ollama:
     <<: [*stack, *gpu]
     image: ollama/ollama:0.40.16
     ports:
-      # No auth in Ollama: only this machine by default. STACK_BIND=0.0.0.0 opens it to the network.
+      # No auth in Ollama: put it behind the proxy too.
       - "${STACK_BIND:-127.0.0.1}:${OLLAMA_PORT:-11434}:11434"
     volumes:
       - ollama:/root/.ollama

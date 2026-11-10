@@ -5,7 +5,7 @@ De API lijkt op die van OpenAI en Together. Eén container hoort bij één GPU e
 
 Trainen hoort hier niet bij: dat doet de aparte `ai-toolkit`-image.
 
-**Inhoud:** [Mappen](#mappen) · [Starten](#starten) · [TLS](#tls) ·
+**Inhoud:** [Mappen](#mappen) · [Starten](#starten) · [SSL](#ssl-via-een-proxy) ·
 [Model past niet op de GPU](#model-past-niet-op-de-gpu) · [Modellen](#modellen) · [LoRA's](#loras) ·
 [API](#api) · [AMD op Windows](#amd-op-windows) · [Leafcloud](#op-een-gehuurde-gpu-leafcloud) ·
 [Tests](#tests)
@@ -19,9 +19,9 @@ Trainen hoort hier niet bij: dat doet de aparte `ai-toolkit`-image.
 | `Dockerfile` | De image, voor NVIDIA en AMD |
 | `compose.nvidia.yaml`, `compose.amd.yaml` | De hele stack starten, per merk GPU |
 | `push-nvidia.bat`, `push-amd.bat` | Een image bouwen en naar Docker Hub pushen |
-| `.env.example` | Voorbeeld voor `.env` (API-sleutel, TLS) |
+| `.env.example` | Voorbeeld voor `.env`, met uitleg bij elke instelling |
 | `memory/` | Notities voor Claude over hoe de code in elkaar zit |
-| `certs/`, `.env` | Je eigen certificaat en sleutel, niet in git |
+| `.env` | Je eigen instellingen en wachtwoorden, niet in git |
 
 ## Starten
 
@@ -32,7 +32,7 @@ gebruikt. Daarna is het overal `docker compose`, zonder `-f`.
 ```bash
 cp .env.example .env       # vul API_KEY en AI_TOOLKIT_AUTH in: openssl rand -hex 32
 docker compose up -d
-curl -k https://localhost:8000/health
+curl http://localhost:8000/health
 ```
 
 | `.env` | Voor |
@@ -50,13 +50,10 @@ anders start je Ollama en ai-toolkit nog een keer op dezelfde poorten.
 GPU_ID=1 PORT=8001 docker compose -p gpu1 up -d inference
 ```
 
-**Zonder TLS testen op je eigen pc:** maak `TLS_CERT` en `TLS_KEY` leeg in `.env` en zet `ALLOW_HTTP=1`.
-Gebruik dan `http://` in de voorbeelden.
-
 Een eerste beeld:
 
 ```bash
-curl -k https://localhost:8000/v1/images/generations   -H "Authorization: Bearer $API_KEY" -H "Content-Type: application/json"   -d '{"model": "stable-diffusion-v1-5/stable-diffusion-v1-5", "prompt": "a red cat", "size": "512x512"}'
+curl http://localhost:8000/v1/images/generations   -H "Authorization: Bearer $API_KEY" -H "Content-Type: application/json"   -d '{"model": "stable-diffusion-v1-5/stable-diffusion-v1-5", "prompt": "a red cat", "size": "512x512"}'
 ```
 
 Duurt een taak langer dan 30 seconden, dan krijg je `202` met een `id`. Vraag daarmee het resultaat op,
@@ -70,13 +67,12 @@ wachtwoord van de ai-toolkit-site.
 
 | Dienst | Adres | NVIDIA | AMD Linux | AMD Windows |
 |---|---|---|---|---|
-| Inference server | `https://localhost:8000` | ja | ja | ja |
+| Inference server | `http://localhost:8000` | ja | ja | ja |
 | Ollama | `http://localhost:11434` | ja | ja | nee |
 | ai-toolkit | `http://localhost:8675` | ja, driver 580 of nieuwer | nee | nee |
 
-- **Alleen lokaal.** Ollama heeft geen wachtwoord en ai-toolkit geen TLS, dus beide luisteren alleen op
-  `127.0.0.1`. Met `STACK_BIND=0.0.0.0` zijn ze vanaf het netwerk te bereiken. Doe dat alleen achter
-  een firewall of een reverse proxy met TLS.
+- **Alleen lokaal.** Alle poorten luisteren standaard alleen op `127.0.0.1`, zie [SSL](#ssl-via-een-proxy).
+  Let op: Ollama heeft geen wachtwoord.
 - **Eén GPU voor alles.** Roep voor een training `POST /v1/unload` aan, zie [Trainen](#wat-de-backend-moet-doen).
   Ollama haalt een model na 5 minuten zonder gebruik zelf van de GPU.
 - **Bestanden van ai-toolkit** staan op de host in `ai-toolkit/datasets` en `ai-toolkit/output`. De
@@ -97,20 +93,24 @@ push-amd.bat
 De AMD-image is ongeveer 46 GB. Hij werkt op Linux en via WSL: `librocdxg` voor WSL zit erin, maar doet
 alleen iets als `HSA_ENABLE_DXG_DETECTION=1` staat, en dat zet alleen `inference-wsl`.
 
-## TLS
+## SSL via een proxy
 
-De server start niet zonder TLS, omdat de LoRA's en de API-sleutel anders leesbaar over het netwerk
-gaan. Maak per node een certificaat:
+De poorten van de stack praten gewoon HTTP. SSL doet een proxy of tunnel ervoor, met een echt
+certificaat. Je applicatie praat met de proxy (`https://<jouw domein>`) en heeft dus geen eigen
+certificaatbestand nodig. Zonder versleuteling gaan de API-sleutel en de LoRA's leesbaar over het netwerk,
+dus laat nooit iets van buiten direct met de poorten praten.
 
-```bash
-mkdir -p certs
-openssl req -x509 -newkey rsa:2048 -nodes -days 825 -keyout certs/key.pem -out certs/cert.pem \
-  -subj "/CN=node1" -addext "subjectAltName=DNS:node1,IP:10.0.0.5"
-sudo chown 1000:1000 certs/key.pem && chmod 600 certs/key.pem    # de container draait als uid 1000
-```
+| Waar draait de proxy? | `STACK_BIND` in `.env` | Verder |
+|---|---|---|
+| Op deze server, bijvoorbeeld `cloudflared` op de host | `127.0.0.1` (standaard) | Niets |
+| Op een andere machine, bijvoorbeeld een centrale nginx | `0.0.0.0` | Firewall: poorten alleen open voor het IP van de proxy. Proxy en server op een privénetwerk of VPN, want daartussen is het verkeer onversleuteld |
 
-Geef `cert.pem` aan de backend, bijvoorbeeld `requests.post(..., verify="cert.pem")`. De `-k` in de
-curl-voorbeelden slaat die controle over: gebruik buiten testen `--cacert certs/cert.pem`.
+De compose-bestanden zetten daarom `ALLOW_HTTP=1`. Zonder die instelling weigert de server te starten
+zonder TLS. De server kan TLS ook zelf doen met `TLS_CERT` en `TLS_KEY`, maar de compose-bestanden
+gebruiken dat niet.
+
+**Lange taken:** zet de timeout van de proxy op minstens 60 seconden. De server antwoordt altijd
+binnen 30 seconden, zie [Lange taken](#lange-taken-200-of-202).
 
 ## Model past niet op de GPU
 
@@ -243,17 +243,17 @@ def upload_lora(node, sha):
     # Het bestand zelf als body: data= en niet files=, want multipart werkt niet.
     # Met een open bestand zet requests zelf de verplichte Content-Length.
     with open(LORA_DIR / f"{sha}.safetensors", "rb") as f:
-        r = requests.post(f"{node}/v1/loras", data=f, headers=auth, verify="cert.pem")
+        r = requests.post(f"{node}/v1/loras", data=f, headers=auth)
     r.raise_for_status()
 
 def generate(node, lora, prompt):
     body = {"model": lora.base_model,
             "prompt": f"{lora.trigger_word} {prompt}",
             "image_loras": [{"path": lora.sha256, "scale": 1.0}]}
-    r = requests.post(f"{node}/v1/images/generations", json=body, headers=auth, verify="cert.pem")
+    r = requests.post(f"{node}/v1/images/generations", json=body, headers=auth)
     if r.status_code == 404 and r.json()["error"]["code"] == "lora_not_found":
         upload_lora(node, lora.sha256)
-        r = requests.post(f"{node}/v1/images/generations", json=body, headers=auth, verify="cert.pem")
+        r = requests.post(f"{node}/v1/images/generations", json=body, headers=auth)
     return r  # bij 202: zie Lange taken
 ```
 
@@ -283,8 +283,8 @@ op volgorde afgehandeld.
 
 ### Algemeen
 
-- **Adres:** `https://<node>:8000`. Zonder TLS (`ALLOW_HTTP=1`) is het `http://`, maar gebruik dat
-  alleen om lokaal te testen.
+- **Adres:** het adres van je proxy voor deze node, bijvoorbeeld `https://node1.example.nl`. De node
+  zelf praat HTTP op poort 8000, zie [SSL](#ssl-via-een-proxy).
 - **Sleutel:** elk endpoint behalve `/health` vraagt `Authorization: Bearer <API_KEY>`. Zonder of met
   een verkeerde sleutel krijg je `401 invalid_api_key`.
 - **JSON:** in de requests en de antwoorden, behalve bij het uploaden van een LoRA.
@@ -330,14 +330,14 @@ Een complete client:
 ```python
 import base64, time, requests
 
-node = "https://node1:8000"
+node = "https://node1.example.nl"  # via je proxy
 auth = {"Authorization": f"Bearer {API_KEY}"}
 body = {"model": "stable-diffusion-v1-5/stable-diffusion-v1-5", "prompt": "a red cat", "size": "512x512"}
 
-r = requests.post(f"{node}/v1/images/generations", json=body, headers=auth, verify="cert.pem")
+r = requests.post(f"{node}/v1/images/generations", json=body, headers=auth)
 while r.status_code == 202:
     time.sleep(2)
-    r = requests.get(f"{node}/v1/images/generations/{r.json()['id']}", headers=auth, verify="cert.pem")
+    r = requests.get(f"{node}/v1/images/generations/{r.json()['id']}", headers=auth)
 r.raise_for_status()
 png = base64.b64decode(r.json()["data"][0]["b64_json"])
 ```
@@ -349,7 +349,7 @@ png = base64.b64decode(r.json()["data"][0]["b64_json"])
 Maakt één of meer beelden.
 
 ```bash
-curl https://node1:8000/v1/images/generations --cacert cert.pem \
+curl https://node1.example.nl/v1/images/generations \
   -H "Authorization: Bearer $API_KEY" -H "Content-Type: application/json" \
   -d '{"model": "stable-diffusion-v1-5/stable-diffusion-v1-5", "prompt": "a red cat", "size": "512x512", "seed": 42}'
 ```
@@ -426,7 +426,7 @@ Uploadt een LoRA naar deze node. De backend stuurt het bestand zelf, dus de node
 niet te kunnen bereiken.
 
 ```bash
-curl https://node1:8000/v1/loras --cacert cert.pem \
+curl https://node1.example.nl/v1/loras \
   -H "Authorization: Bearer $API_KEY" --data-binary @student_lora.safetensors
 ```
 
@@ -614,8 +614,8 @@ Dezelfde image draait op een gehuurde GPU in Nederland, bijvoorbeeld een NVIDIA 
 Leafcloud in Amsterdam. Je krijgt een Ubuntu-VM met SSH.
 
 1. Installeer Docker en de NVIDIA-container-toolkit. Controleer met `nvidia-smi`.
-2. Open alleen poort 8000, en alleen voor de backend.
-3. Maak een certificaat en start met `compose.nvidia.yaml`.
+2. Zet je proxy of tunnel ervoor, zie [SSL](#ssl-via-een-proxy). Open geen poorten naar internet.
+3. Start met `compose.nvidia.yaml`.
 4. Zet swap uit: `sudo swapoff -a`.
 
 In de backend verandert alleen de URL.
@@ -633,7 +633,7 @@ pytest tests/test_integration.py   # echte diffusers met kleine modellen op de C
 Op een echte GPU test `tests/e2e_check.py` alle endpoints en bewaart de beelden in `e2e_output/`:
 
 ```bash
-python tests/e2e_check.py --key "$API_KEY" --cert certs/cert.pem \
+python tests/e2e_check.py --url http://localhost:8000 --key "$API_KEY" \
   --lora my_lora.safetensors --lora-prompt "<triggerwoord> een prompt die de LoRA laat zien" \
   --model2 hf-internal-testing/tiny-sdxl-pipe
 ```

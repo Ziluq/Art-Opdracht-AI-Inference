@@ -1,6 +1,12 @@
 # Changelog
 Newest version at the top. One version per shipped change, numbered V1, V2, V3, ...
 
+## V7 - 2026-11-10
+- SSL is done by a proxy or tunnel in front of the node. The compose files run the server on plain HTTP
+  (`ALLOW_HTTP=1`), mount no certificates and bind every port, the inference server too, to `STACK_BIND`
+  (default 127.0.0.1). README section "TLS" became "SSL via een proxy"; examples no longer pass a cert.
+- `.env.example` explains every setting and the ports.
+
 ## V6 - 2026-11-10
 - The whole stack per GPU brand: `compose.nvidia.yaml` (inference server, Ollama, ai-toolkit for LoRA
   training) and `compose.amd.yaml` (inference server, plus Ollama on Linux; profiles `linux` and `wsl`).

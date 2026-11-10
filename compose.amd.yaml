@@ -14,7 +14,8 @@ x-server: &server
   # One image for Linux and WSL: librocdxg inside only acts when HSA_ENABLE_DXG_DETECTION=1.
   image: jsimons/image-infrence-server:amd  # built and pushed by push-amd.bat
   ports:
-    - "${PORT:-8000}:8000"
+    # Only this machine by default. STACK_BIND=0.0.0.0 opens it to the network (for the proxy).
+    - "${STACK_BIND:-127.0.0.1}:${PORT:-8000}:8000"
   tmpfs:
     - /loras:size=${LORA_MEMORY:-8g},mode=700,uid=1000,gid=1000
   healthcheck:
@@ -26,9 +27,8 @@ x-server: &server
 
 x-env: &env
   API_KEY: ${API_KEY:?Set API_KEY in .env}
-  TLS_CERT: ${TLS_CERT:-}
-  TLS_KEY: ${TLS_KEY:-}
-  ALLOW_HTTP: ${ALLOW_HTTP:-}
+  # Plain HTTP: SSL is done by the proxy or tunnel in front of this server, see README.
+  ALLOW_HTTP: "1"
   HF_TOKEN: ${HF_TOKEN:-}
   # Without it attention needs gigabytes per image on AMD and runs out of memory.
   TORCH_ROCM_AOTRITON_ENABLE_EXPERIMENTAL: "1"
@@ -55,7 +55,6 @@ services:
       ROCR_VISIBLE_DEVICES: ${GPU_ID:-0}
     volumes:
       - models:/models
-      - ./certs:/certs:ro
 
   inference-wsl:
     <<: *server
@@ -68,7 +67,6 @@ services:
       LD_LIBRARY_PATH: /usr/lib/wsl/lib:/opt/rocm/lib
     volumes:
       - models:/models
-      - ./certs:/certs:ro
       - /usr/lib/wsl:/usr/lib/wsl:ro
 
   ollama:
@@ -76,7 +74,7 @@ services:
     profiles: [linux]
     image: ollama/ollama:0.40.16-rocm
     ports:
-      # No auth in Ollama: only this machine by default. STACK_BIND=0.0.0.0 opens it to the network.
+      # No auth in Ollama: put it behind the proxy too.
       - "${STACK_BIND:-127.0.0.1}:${OLLAMA_PORT:-11434}:11434"
     environment:
       ROCR_VISIBLE_DEVICES: ${GPU_ID:-0}
