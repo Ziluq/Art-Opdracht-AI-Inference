@@ -1,6 +1,13 @@
 # Changelog
 Newest version at the top. One version per shipped change, numbered V1, V2, V3, ...
 
+## V6 - 2026-11-10
+- `compose.yaml` is now the whole stack: the inference server plus Ollama and ai-toolkit (LoRA training).
+  Ollama and ai-toolkit listen on 127.0.0.1 unless `STACK_BIND` says otherwise; `AI_TOOLKIT_AUTH` is required.
+- The `nvidia` profile pulls `jsimons/image-infrence-server:nvidia` from Docker Hub instead of building.
+  New `push.bat` builds and pushes it. AMD profiles still build locally.
+- Extra GPUs: add the service name (`up -d nvidia`) so Ollama and ai-toolkit don't start twice.
+
 ## V5 - 2026-11-06
 - `docs/API.md` merged back into the README, so there is one file. The API reference is now the
   section "API"; `docs/` is gone.

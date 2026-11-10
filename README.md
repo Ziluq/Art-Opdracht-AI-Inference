@@ -16,7 +16,8 @@ Trainen hoort hier niet bij: dat doet de aparte `ai-toolkit`-image.
 |---|---|
 | `app/` | De server (`server.py`) en de pakketten voor de image (`requirements.txt`) |
 | `tests/` | Tests zonder GPU, tests met echte diffusers, en `e2e_check.py` voor een echte GPU |
-| `Dockerfile`, `compose.yaml` | Image bouwen en starten, met de profielen `nvidia`, `amd` en `amd-wsl` |
+| `Dockerfile`, `compose.yaml` | Image bouwen en de hele stack starten, met de profielen `nvidia`, `amd` en `amd-wsl` |
+| `push.bat` | De NVIDIA-image bouwen en naar Docker Hub pushen |
 | `.env.example` | Voorbeeld voor `.env` (API-sleutel, TLS) |
 | `memory/` | Notities voor Claude over hoe de code in elkaar zit |
 | `certs/`, `.env` | Je eigen certificaat en sleutel, niet in git |
@@ -24,21 +25,24 @@ Trainen hoort hier niet bij: dat doet de aparte `ai-toolkit`-image.
 ## Starten
 
 ```bash
-cp .env.example .env       # vul API_KEY in: openssl rand -hex 32
-docker compose --profile nvidia up -d --build
+cp .env.example .env       # vul API_KEY en AI_TOOLKIT_AUTH in: openssl rand -hex 32
+docker compose --profile nvidia up -d
 curl -k https://localhost:8000/health
 ```
 
 | Profiel | Voor |
 |---|---|
-| `nvidia` | NVIDIA op Linux. Host heeft de driver en de NVIDIA-container-toolkit nodig |
-| `amd` | AMD op Linux. Zet `RENDER_GID` en `VIDEO_GID` in `.env` (`getent group render video`) |
-| `amd-wsl` | AMD op Windows via WSL2, zie [AMD op Windows](#amd-op-windows) |
+| `nvidia` | NVIDIA op Linux. Host heeft de driver en de NVIDIA-container-toolkit nodig. Pullt `jsimons/image-infrence-server:nvidia` van Docker Hub |
+| `amd` | AMD op Linux. Zet `RENDER_GID` en `VIDEO_GID` in `.env` (`getent group render video`). Bouwt lokaal: voeg `--build` toe |
+| `amd-wsl` | AMD op Windows via WSL2, zie [AMD op Windows](#amd-op-windows). Bouwt lokaal: voeg `--build` toe |
 
-**Meerdere GPU's:** één container per GPU. De downloads worden gedeeld.
+Zet je `COMPOSE_PROFILES=nvidia` in `.env`, dan is `docker compose up -d` genoeg.
+
+**Meerdere GPU's:** één container per GPU. De downloads worden gedeeld. Zet de servicenaam erachter,
+anders start je Ollama en ai-toolkit nog een keer op dezelfde poorten.
 
 ```bash
-GPU_ID=1 PORT=8001 docker compose -p gpu1 --profile nvidia up -d
+GPU_ID=1 PORT=8001 docker compose -p gpu1 --profile nvidia up -d nvidia
 ```
 
 **Zonder TLS testen op je eigen pc:** maak `TLS_CERT` en `TLS_KEY` leeg in `.env` en zet `ALLOW_HTTP=1`.
@@ -52,6 +56,37 @@ curl -k https://localhost:8000/v1/images/generations   -H "Authorization: Bearer
 
 Duurt een taak langer dan 30 seconden, dan krijg je `202` met een `id`. Vraag daarmee het resultaat op,
 zie [Lange taken](#lange-taken-200-of-202).
+
+### Hele stack: met Ollama en ai-toolkit
+
+`compose.yaml` start deze server samen met Ollama en `ai-toolkit` (LoRA's trainen) op één machine.
+`AI_TOOLKIT_AUTH` in `.env` is het wachtwoord van de ai-toolkit-site. Compose wil hem altijd hebben, ook
+bij de AMD-profielen.
+
+| Dienst | Adres | Profielen |
+|---|---|---|
+| Inference server | `https://localhost:8000` | `nvidia`, `amd`, `amd-wsl` |
+| Ollama | `http://localhost:11434` | `nvidia`, `amd` |
+| ai-toolkit | `http://localhost:8675` | alleen `nvidia` (er is geen AMD-image), driver 580 of nieuwer |
+
+- **Alleen lokaal.** Ollama heeft geen wachtwoord en ai-toolkit geen TLS, dus beide luisteren alleen op
+  `127.0.0.1`. Met `STACK_BIND=0.0.0.0` zijn ze vanaf het netwerk te bereiken. Doe dat alleen achter
+  een firewall of een reverse proxy met TLS.
+- **Eén GPU voor alles.** Roep voor een training `POST /v1/unload` aan, zie [Trainen](#wat-de-backend-moet-doen).
+  Ollama haalt een model na 5 minuten zonder gebruik zelf van de GPU.
+- **Bestanden van ai-toolkit** staan op de host in `ai-toolkit/datasets` en `ai-toolkit/output`. De
+  lijst met trainingen in de site staat in de container en is weg als je die opnieuw maakt.
+- **`amd-wsl`** start alleen de inference server. Draai Ollama dan als gewone Windows-app.
+
+### Image pushen
+
+Na een wijziging aan de server: bouw de NVIDIA-image en zet hem op Docker Hub. Daarna pullt elke machine
+hem met `docker compose --profile nvidia pull`.
+
+```bat
+docker login
+push.bat
+```
 
 ## TLS
 

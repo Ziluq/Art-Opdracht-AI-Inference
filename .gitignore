@@ -3,3 +3,4 @@ certs/
 __pycache__/
 .pytest_cache/
 e2e_output/
+ai-toolkit/
