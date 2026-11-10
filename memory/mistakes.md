@@ -28,3 +28,5 @@
   the default. `tests/conftest.py` must set `HF_HOME` itself.
 - **2026-11-05** — A completion marker can outlive a damaged HF cache. `_ensure_loaded` downloads again once
   when a marked model fails to load from the cache.
+- **2026-11-10** — Qwen-Image needs `torchvision` (Qwen3VL processor). The NVIDIA image only had torch: 502 after
+  the full download. Pin torchvision next to torch in the Dockerfile.

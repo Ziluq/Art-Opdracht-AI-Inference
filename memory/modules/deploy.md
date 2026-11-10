@@ -21,7 +21,7 @@
   HF models on the CPU, needs internet
 
 ## Versions
-- NVIDIA: torch 2.14.1 + cu126 (cu126 for older drivers). 2.15.0 only exists for cu132.
+- NVIDIA: torch 2.14.1 + torchvision 0.29.1 + cu126 (cu126 for older drivers). torchvision is needed by Qwen-Image. 2.15.0 only exists for cu132.
 - AMD: `rocm/pytorch:rocm7.2_ubuntu24.04_py3.12_pytorch_release_2.10.0`, AMD's production pairing for
   WSL (Adrenalin 26.2.2 + ROCm 7.2.1). Tests pass on torch 2.10 and 2.15 CPU.
 

@@ -4,9 +4,11 @@ FROM ${BASE_IMAGE}
 # Empty TORCH_INDEX: the base image already has PyTorch (AMD). CUDA 12.6 also works on older drivers.
 ARG TORCH_INDEX=https://download.pytorch.org/whl/cu126
 ARG TORCH_VERSION=2.14.1
+# Must match torch. Needed by Qwen-Image (Qwen3VL processor).
+ARG TORCHVISION_VERSION=0.29.1
 
 RUN if [ -n "$TORCH_INDEX" ]; then \
-      python3 -m pip install --break-system-packages --no-cache-dir "torch==$TORCH_VERSION" --index-url "$TORCH_INDEX"; \
+      python3 -m pip install --break-system-packages --no-cache-dir "torch==$TORCH_VERSION" "torchvision==$TORCHVISION_VERSION" --index-url "$TORCH_INDEX"; \
     fi
 # Only for AMD on Windows: reaches the GPU through WSL's /dev/dxg, so the host needs no ROCm.
 ARG ROCDXG_VERSION=
