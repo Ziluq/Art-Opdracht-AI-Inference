@@ -2,11 +2,14 @@
 Newest version at the top. One version per shipped change, numbered V1, V2, V3, ...
 
 ## V6 - 2026-11-10
-- `compose.yaml` is now the whole stack: the inference server plus Ollama and ai-toolkit (LoRA training).
-  Ollama and ai-toolkit listen on 127.0.0.1 unless `STACK_BIND` says otherwise; `AI_TOOLKIT_AUTH` is required.
-- The `nvidia` profile pulls `jsimons/image-infrence-server:nvidia` from Docker Hub instead of building.
-  New `push.bat` builds and pushes it. AMD profiles still build locally.
-- Extra GPUs: add the service name (`up -d nvidia`) so Ollama and ai-toolkit don't start twice.
+- The whole stack per GPU brand: `compose.nvidia.yaml` (inference server, Ollama, ai-toolkit for LoRA
+  training) and `compose.amd.yaml` (inference server, plus Ollama on Linux; profiles `linux` and `wsl`).
+  `compose.yaml` is gone; pick the file with `COMPOSE_FILE` in `.env`.
+- Images on Docker Hub: `jsimons/image-infrence-server:nvidia` and `:amd`, built and pushed by
+  `push-nvidia.bat` and `push-amd.bat`. One AMD image for Linux and WSL (librocdxg only acts with
+  `HSA_ENABLE_DXG_DETECTION=1`).
+- Ollama and ai-toolkit listen on 127.0.0.1 unless `STACK_BIND` says otherwise; `AI_TOOLKIT_AUTH` is required.
+- The server service is now `inference` (`inference-wsl` on AMD/Windows). Extra GPUs: `up -d inference`.
 
 ## V5 - 2026-11-06
 - `docs/API.md` merged back into the README, so there is one file. The API reference is now the

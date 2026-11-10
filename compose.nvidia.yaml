@@ -1,0 +1,69 @@
+# NVIDIA: inference server + Ollama + ai-toolkit (LoRA training). Images come from Docker Hub.
+# Start: docker compose -f compose.nvidia.yaml up -d   (or set COMPOSE_FILE=compose.nvidia.yaml in .env)
+# Extra GPU, server only: GPU_ID=1 PORT=8001 docker compose -f compose.nvidia.yaml -p gpu1 up -d inference
+# All share the GPU: call POST /v1/unload on the inference server before training, see README.
+
+x-stack: &stack
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+
+x-gpu: &gpu
+  gpus:
+    - driver: nvidia
+      device_ids: ["${GPU_ID:-0}"]
+
+services:
+  inference:
+    <<: [*stack, *gpu]
+    image: jsimons/image-infrence-server:nvidia  # built and pushed by push-nvidia.bat
+    ports:
+      - "${PORT:-8000}:8000"
+    tmpfs:
+      - /loras:size=${LORA_MEMORY:-8g},mode=700,uid=1000,gid=1000
+    healthcheck:
+      test: ["CMD", "python3", "server.py", "--health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    environment:
+      API_KEY: ${API_KEY:?Set API_KEY in .env}
+      TLS_CERT: ${TLS_CERT:-}
+      TLS_KEY: ${TLS_KEY:-}
+      ALLOW_HTTP: ${ALLOW_HTTP:-}
+      HF_TOKEN: ${HF_TOKEN:-}
+    volumes:
+      - models:/models
+      - ./certs:/certs:ro
+
+  ollama:
+    <<: [*stack, *gpu]
+    image: ollama/ollama:0.40.16
+    ports:
+      # No auth in Ollama: only this machine by default. STACK_BIND=0.0.0.0 opens it to the network.
+      - "${STACK_BIND:-127.0.0.1}:${OLLAMA_PORT:-11434}:11434"
+    volumes:
+      - ollama:/root/.ollama
+
+  # Needs NVIDIA driver >= 580.
+  ai-toolkit:
+    <<: [*stack, *gpu]
+    image: ostris/aitoolkit:0.13.41
+    ports:
+      - "${STACK_BIND:-127.0.0.1}:${AI_TOOLKIT_PORT:-8675}:8675"
+    environment:
+      AI_TOOLKIT_AUTH: ${AI_TOOLKIT_AUTH:?Set AI_TOOLKIT_AUTH in .env}
+      HF_TOKEN: ${HF_TOKEN:-}
+      NODE_ENV: production
+    volumes:
+      - aitoolkit-hf:/root/.cache/huggingface
+      # Folders on the host: put datasets in, take the trained .safetensors out.
+      - ./ai-toolkit/datasets:/app/ai-toolkit/datasets
+      - ./ai-toolkit/output:/app/ai-toolkit/output
+
+volumes:
+  ollama:
+  aitoolkit-hf:
+  models:
+    name: inference-models  # fixed name: containers for other GPUs share the downloads

@@ -1,0 +1,89 @@
+# AMD: inference server + Ollama. No ai-toolkit: it only has a CUDA image. Images come from Docker Hub.
+# Linux:            docker compose -f compose.amd.yaml --profile linux up -d
+# Windows via WSL2: docker compose -f compose.amd.yaml --profile wsl up -d   (Ollama: use the Windows app)
+# Or set COMPOSE_FILE=compose.amd.yaml and COMPOSE_PROFILES=linux|wsl in .env.
+# Extra GPU (Linux), server only: GPU_ID=1 PORT=8001 docker compose -f compose.amd.yaml -p gpu1 --profile linux up -d inference
+
+x-stack: &stack
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+
+x-server: &server
+  <<: *stack
+  # One image for Linux and WSL: librocdxg inside only acts when HSA_ENABLE_DXG_DETECTION=1.
+  image: jsimons/image-infrence-server:amd  # built and pushed by push-amd.bat
+  ports:
+    - "${PORT:-8000}:8000"
+  tmpfs:
+    - /loras:size=${LORA_MEMORY:-8g},mode=700,uid=1000,gid=1000
+  healthcheck:
+    test: ["CMD", "python3", "server.py", "--health"]
+    interval: 30s
+    timeout: 10s
+    retries: 3
+    start_period: 30s
+
+x-env: &env
+  API_KEY: ${API_KEY:?Set API_KEY in .env}
+  TLS_CERT: ${TLS_CERT:-}
+  TLS_KEY: ${TLS_KEY:-}
+  ALLOW_HTTP: ${ALLOW_HTTP:-}
+  HF_TOKEN: ${HF_TOKEN:-}
+  # Without it attention needs gigabytes per image on AMD and runs out of memory.
+  TORCH_ROCM_AOTRITON_ENABLE_EXPERIMENTAL: "1"
+  # AMD compiles its kernels per image size, 1-2 minutes each. Keep them across restarts.
+  MIOPEN_USER_DB_PATH: /models/amd-cache/miopen
+  MIOPEN_CUSTOM_CACHE_DIR: /models/amd-cache/miopen
+  AMD_COMGR_CACHE_DIR: /models/amd-cache/comgr
+
+x-linux-gpu: &linux-gpu
+  devices:
+    - /dev/kfd
+    - /dev/dri
+  group_add:
+    # Numeric: the names don't exist inside the container. See README.
+    - "${RENDER_GID:-109}"
+    - "${VIDEO_GID:-44}"
+
+services:
+  inference:
+    <<: [*server, *linux-gpu]
+    profiles: [linux]
+    environment:
+      <<: *env
+      ROCR_VISIBLE_DEVICES: ${GPU_ID:-0}
+    volumes:
+      - models:/models
+      - ./certs:/certs:ro
+
+  inference-wsl:
+    <<: *server
+    profiles: [wsl]
+    devices:
+      - /dev/dxg
+    environment:
+      <<: *env
+      HSA_ENABLE_DXG_DETECTION: "1"
+      LD_LIBRARY_PATH: /usr/lib/wsl/lib:/opt/rocm/lib
+    volumes:
+      - models:/models
+      - ./certs:/certs:ro
+      - /usr/lib/wsl:/usr/lib/wsl:ro
+
+  ollama:
+    <<: [*stack, *linux-gpu]
+    profiles: [linux]
+    image: ollama/ollama:0.40.16-rocm
+    ports:
+      # No auth in Ollama: only this machine by default. STACK_BIND=0.0.0.0 opens it to the network.
+      - "${STACK_BIND:-127.0.0.1}:${OLLAMA_PORT:-11434}:11434"
+    environment:
+      ROCR_VISIBLE_DEVICES: ${GPU_ID:-0}
+    volumes:
+      - ollama:/root/.ollama
+
+volumes:
+  ollama:
+  models:
+    name: inference-models  # fixed name: containers for other GPUs share the downloads

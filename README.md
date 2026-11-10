@@ -16,33 +16,38 @@ Trainen hoort hier niet bij: dat doet de aparte `ai-toolkit`-image.
 |---|---|
 | `app/` | De server (`server.py`) en de pakketten voor de image (`requirements.txt`) |
 | `tests/` | Tests zonder GPU, tests met echte diffusers, en `e2e_check.py` voor een echte GPU |
-| `Dockerfile`, `compose.yaml` | Image bouwen en de hele stack starten, met de profielen `nvidia`, `amd` en `amd-wsl` |
-| `push.bat` | De NVIDIA-image bouwen en naar Docker Hub pushen |
+| `Dockerfile` | De image, voor NVIDIA en AMD |
+| `compose.nvidia.yaml`, `compose.amd.yaml` | De hele stack starten, per merk GPU |
+| `push-nvidia.bat`, `push-amd.bat` | Een image bouwen en naar Docker Hub pushen |
 | `.env.example` | Voorbeeld voor `.env` (API-sleutel, TLS) |
 | `memory/` | Notities voor Claude over hoe de code in elkaar zit |
 | `certs/`, `.env` | Je eigen certificaat en sleutel, niet in git |
 
 ## Starten
 
+Er is een image per merk GPU op Docker Hub: `jsimons/image-infrence-server:nvidia` en
+`jsimons/image-infrence-server:amd`. Kies in `.env` met `COMPOSE_FILE` welk compose-bestand deze machine
+gebruikt. Daarna is het overal `docker compose`, zonder `-f`.
+
 ```bash
 cp .env.example .env       # vul API_KEY en AI_TOOLKIT_AUTH in: openssl rand -hex 32
-docker compose --profile nvidia up -d
+docker compose up -d
 curl -k https://localhost:8000/health
 ```
 
-| Profiel | Voor |
+| `.env` | Voor |
 |---|---|
-| `nvidia` | NVIDIA op Linux. Host heeft de driver en de NVIDIA-container-toolkit nodig. Pullt `jsimons/image-infrence-server:nvidia` van Docker Hub |
-| `amd` | AMD op Linux. Zet `RENDER_GID` en `VIDEO_GID` in `.env` (`getent group render video`). Bouwt lokaal: voeg `--build` toe |
-| `amd-wsl` | AMD op Windows via WSL2, zie [AMD op Windows](#amd-op-windows). Bouwt lokaal: voeg `--build` toe |
+| `COMPOSE_FILE=compose.nvidia.yaml` | NVIDIA op Linux. Host heeft de driver en de NVIDIA-container-toolkit nodig |
+| `COMPOSE_FILE=compose.amd.yaml` en `COMPOSE_PROFILES=linux` | AMD op Linux. Zet `RENDER_GID` en `VIDEO_GID` (`getent group render video`) |
+| `COMPOSE_FILE=compose.amd.yaml` en `COMPOSE_PROFILES=wsl` | AMD op Windows via WSL2, zie [AMD op Windows](#amd-op-windows) |
 
-Zet je `COMPOSE_PROFILES=nvidia` in `.env`, dan is `docker compose up -d` genoeg.
+De server heet `inference` (bij AMD op Windows `inference-wsl`), bijvoorbeeld in `docker compose logs inference`.
 
 **Meerdere GPU's:** één container per GPU. De downloads worden gedeeld. Zet de servicenaam erachter,
 anders start je Ollama en ai-toolkit nog een keer op dezelfde poorten.
 
 ```bash
-GPU_ID=1 PORT=8001 docker compose -p gpu1 --profile nvidia up -d nvidia
+GPU_ID=1 PORT=8001 docker compose -p gpu1 up -d inference
 ```
 
 **Zonder TLS testen op je eigen pc:** maak `TLS_CERT` en `TLS_KEY` leeg in `.env` en zet `ALLOW_HTTP=1`.
@@ -59,15 +64,15 @@ zie [Lange taken](#lange-taken-200-of-202).
 
 ### Hele stack: met Ollama en ai-toolkit
 
-`compose.yaml` start deze server samen met Ollama en `ai-toolkit` (LoRA's trainen) op één machine.
-`AI_TOOLKIT_AUTH` in `.env` is het wachtwoord van de ai-toolkit-site. Compose wil hem altijd hebben, ook
-bij de AMD-profielen.
+Beide compose-bestanden starten deze server samen met Ollama. Alleen de NVIDIA-versie heeft ook
+`ai-toolkit` (LoRA's trainen), want daar bestaat geen AMD-image van. `AI_TOOLKIT_AUTH` in `.env` is het
+wachtwoord van de ai-toolkit-site.
 
-| Dienst | Adres | Profielen |
-|---|---|---|
-| Inference server | `https://localhost:8000` | `nvidia`, `amd`, `amd-wsl` |
-| Ollama | `http://localhost:11434` | `nvidia`, `amd` |
-| ai-toolkit | `http://localhost:8675` | alleen `nvidia` (er is geen AMD-image), driver 580 of nieuwer |
+| Dienst | Adres | NVIDIA | AMD Linux | AMD Windows |
+|---|---|---|---|---|
+| Inference server | `https://localhost:8000` | ja | ja | ja |
+| Ollama | `http://localhost:11434` | ja | ja | nee |
+| ai-toolkit | `http://localhost:8675` | ja, driver 580 of nieuwer | nee | nee |
 
 - **Alleen lokaal.** Ollama heeft geen wachtwoord en ai-toolkit geen TLS, dus beide luisteren alleen op
   `127.0.0.1`. Met `STACK_BIND=0.0.0.0` zijn ze vanaf het netwerk te bereiken. Doe dat alleen achter
@@ -76,17 +81,21 @@ bij de AMD-profielen.
   Ollama haalt een model na 5 minuten zonder gebruik zelf van de GPU.
 - **Bestanden van ai-toolkit** staan op de host in `ai-toolkit/datasets` en `ai-toolkit/output`. De
   lijst met trainingen in de site staat in de container en is weg als je die opnieuw maakt.
-- **`amd-wsl`** start alleen de inference server. Draai Ollama dan als gewone Windows-app.
+- **AMD op Windows** start alleen de inference server. Draai Ollama dan als gewone Windows-app.
 
 ### Image pushen
 
-Na een wijziging aan de server: bouw de NVIDIA-image en zet hem op Docker Hub. Daarna pullt elke machine
-hem met `docker compose --profile nvidia pull`.
+Na een wijziging aan de server: bouw de images en zet ze op Docker Hub. Daarna haalt elke machine de
+nieuwe versie op met `docker compose pull` en `docker compose up -d`.
 
 ```bat
 docker login
-push.bat
+push-nvidia.bat
+push-amd.bat
 ```
+
+De AMD-image is ongeveer 46 GB. Hij werkt op Linux en via WSL: `librocdxg` voor WSL zit erin, maar doet
+alleen iets als `HSA_ENABLE_DXG_DETECTION=1` staat, en dat zet alleen `inference-wsl`.
 
 ## TLS
 
@@ -132,8 +141,8 @@ krijgt dan `job_not_found` en kan de aanvraag nog eens sturen.
 Modellen blijven op het volume `inference-models` staan. Handmatig opruimen:
 
 ```bash
-docker compose --profile nvidia exec nvidia hf cache ls
-docker compose --profile nvidia exec nvidia hf cache rm model/<eigenaar>/<naam>
+docker compose exec inference hf cache ls
+docker compose exec inference hf cache rm model/<eigenaar>/<naam>
 ```
 
 Staat het model daarna toch weer in een aanvraag, dan wordt het opnieuw gedownload.
@@ -579,8 +588,9 @@ bevat [librocdxg](https://github.com/ROCm/librocdxg). Je hebt een recente Adrena
 kaart van [AMD's WSL-lijst](https://rocm.docs.amd.com/projects/radeon-ryzen/en/latest/docs/compatibility/compatibilityrad/wsl/wsl_compatibility.html).
 
 ```bash
-docker compose --profile amd-wsl up -d --build
-docker compose --profile amd-wsl exec amd-wsl python3 -c   "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
+# in .env: COMPOSE_FILE=compose.amd.yaml en COMPOSE_PROFILES=wsl
+docker compose up -d
+docker compose exec inference-wsl python3 -c   "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
 ```
 
 **In Git Bash:** zet eerst `export MSYS_NO_PATHCONV=1`, anders verminkt die de paden.
@@ -595,7 +605,7 @@ op een RX 7800 XT.
 - **Eerste keer per beeldformaat:** AMD bouwt dan zijn rekenkernels op, wat 1 tot 3 minuten kost. Ze
   blijven bewaard op het volume, dus na een herstart kost hetzelfde formaat geen extra tijd meer.
 - **Schijfruimte:** de image is 46 GB en staat op de schijf van Docker Desktop, samen met de modellen.
-- **Geheugenzuinige attention:** de AMD-profielen zetten `TORCH_ROCM_AOTRITON_ENABLE_EXPERIMENTAL=1`.
+- **Geheugenzuinige attention:** `compose.amd.yaml` zet `TORCH_ROCM_AOTRITON_ENABLE_EXPERIMENTAL=1`.
   Zonder die instelling vraagt één beeld 8 tot 16 GB extra en krijg je `gpu_out_of_memory`.
 
 ## Op een gehuurde GPU (Leafcloud)
@@ -605,7 +615,7 @@ Leafcloud in Amsterdam. Je krijgt een Ubuntu-VM met SSH.
 
 1. Installeer Docker en de NVIDIA-container-toolkit. Controleer met `nvidia-smi`.
 2. Open alleen poort 8000, en alleen voor de backend.
-3. Maak een certificaat en start met het profiel `nvidia`.
+3. Maak een certificaat en start met `compose.nvidia.yaml`.
 4. Zet swap uit: `sudo swapoff -a`.
 
 In de backend verandert alleen de URL.

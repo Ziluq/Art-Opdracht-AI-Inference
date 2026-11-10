@@ -2,16 +2,19 @@
 
 ## Where things live
 - Layout: `app/` = server + image requirements, `tests/` = all tests + e2e script, root = Docker/docs
-- `Dockerfile` — build args `BASE_IMAGE`, `TORCH_INDEX`, `TORCH_VERSION`; no models in the image
-- `compose.yaml` — profiles `nvidia`, `amd`, `amd-wsl`; volume `inference-models`; tmpfs `/loras`
-- `compose.yaml` is the whole stack: inference server + Ollama (`ollama`/`ollama-amd`) + ai-toolkit (nvidia
-  only, no ROCm image). Ollama/ai-toolkit bound to `STACK_BIND` (default 127.0.0.1). Required vars are
-  interpolated for every profile, so `AI_TOOLKIT_AUTH` must be set even for `amd`. Extra GPU: name the
-  service (`up -d nvidia`) or Ollama/ai-toolkit start twice. ai-toolkit's sqlite DB
-  (`/app/ai-toolkit/aitk_db.db`, single file, tables made at build) is not persisted on purpose.
-  Separate HF cache volume: sharing `inference-models` mixes root (ai-toolkit) and uid 1000 file owners.
-- `nvidia` pulls `jsimons/image-infrence-server:nvidia` (Docker Hub, spelling as the user chose it), built
-  and pushed by `push.bat`. `amd`/`amd-wsl` still build locally, there is no AMD image on Docker Hub.
+- `Dockerfile` — build args `BASE_IMAGE`, `TORCH_INDEX`, `TORCH_VERSION`, `ROCDXG_VERSION`; no models in the image
+- Two compose files, both pull from Docker Hub (no `build:`), picked per machine with `COMPOSE_FILE` in `.env`:
+  - `compose.nvidia.yaml` — `inference` + `ollama` + `ai-toolkit`, no profiles. ai-toolkit is CUDA-only
+    (driver >= 580), `AI_TOOLKIT_AUTH` required.
+  - `compose.amd.yaml` — profile `linux` (`inference` + `ollama` rocm) or `wsl` (`inference-wsl` only; Ollama
+    as Windows app). One `:amd` image for both: librocdxg only acts with `HSA_ENABLE_DXG_DETECTION=1`.
+    Native Linux with librocdxg inside is untested.
+- Images `jsimons/image-infrence-server:nvidia` / `:amd` (spelling as the user chose it), built and pushed by
+  `push-nvidia.bat` / `push-amd.bat` (AMD build args live there now). `.bat` files are CRLF (`.gitattributes`).
+- Ollama/ai-toolkit bound to `STACK_BIND` (default 127.0.0.1). Extra GPU: name the service (`up -d inference`)
+  or Ollama/ai-toolkit start twice. Volume `inference-models` has a fixed name, shared by both files.
+- ai-toolkit's sqlite DB (`/app/ai-toolkit/aitk_db.db`, single file, tables made at build) is not persisted on
+  purpose. Separate HF cache volume: sharing `inference-models` mixes root (ai-toolkit) and uid 1000 owners.
 - `app/requirements.txt` — pinned, no torch; `tests/requirements.txt` — pytest, httpx
 - `tests/conftest.py` — adds `app/` to `sys.path`, points `MODELS_DIR`/`LORA_DIR` to a temp folder before `server` is imported
 - `tests/test_server.py` — fake pipeline, no GPU/torch/internet; `tests/test_integration.py` — real diffusers, tiny
