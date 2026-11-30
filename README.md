@@ -77,7 +77,9 @@ wachtwoord van de ai-toolkit-site.
   Ollama haalt een model na 5 minuten zonder gebruik zelf van de GPU.
 - **Bestanden van ai-toolkit** staan op de host in `ai-toolkit/datasets` en `ai-toolkit/output`. De
   lijst met trainingen in de site staat in de container en is weg als je die opnieuw maakt.
-- **AMD op Windows** start alleen de inference server. Draai Ollama dan als gewone Windows-app.
+- **AMD op Windows** start de inference server en Ollama (`ollama-wsl`), allebei op de GPU. Ollama's eigen
+  ROCm-build mist `librocdxg`; de eenmalige service `rocdxg` kopieert hem uit onze image naar een volume.
+  Een model ophalen: `docker compose exec ollama-wsl ollama pull qwen3-vl:4b-instruct`.
 
 ### Image pushen
 
@@ -597,7 +599,10 @@ docker compose exec inference-wsl python3 -c   "import torch; print(torch.cuda.i
 
 **Om te testen, niet voor productie.** Gebruik een klein model dat ruim op de kaart past, zoals
 `stable-diffusion-v1-5/stable-diffusion-v1-5`. Daarmee duurt een beeld van 512x512 ongeveer 4 seconden
-op een RX 7800 XT.
+op een RX 7800 XT (2,3 s gemeten op 2026-11-30, de eerste keer ~4 min door de download).
+
+**Backend op dezelfde machine:** die gebruikt poort 8000 al. Start deze stack dan met
+`PORT=8001 docker compose -f compose.amd.yaml --profile wsl up -d` en zet in de backend `INFERENCE_PORT=8001`.
 
 - **Te groot model:** FLUX.2 klein 4B (ongeveer 16 GB) past niet helemaal op 16 GB. Dan moet er per
   beeld gekopieerd worden, en via WSL gaat dat met maar 0,13 GB/s, dus duurt een beeld ongeveer 110

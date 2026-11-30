@@ -1,6 +1,6 @@
 # AMD: inference server + Ollama. No ai-toolkit: it only has a CUDA image. Images come from Docker Hub.
 # Linux:            docker compose -f compose.amd.yaml --profile linux up -d
-# Windows via WSL2: docker compose -f compose.amd.yaml --profile wsl up -d   (Ollama: use the Windows app)
+# Windows via WSL2: docker compose -f compose.amd.yaml --profile wsl up -d   (Ollama runs in Docker too)
 # Or set COMPOSE_FILE=compose.amd.yaml and COMPOSE_PROFILES=linux|wsl in .env.
 # Extra GPU (Linux), server only: GPU_ID=1 PORT=8001 docker compose -f compose.amd.yaml -p gpu1 --profile linux up -d inference
 
@@ -81,7 +81,36 @@ services:
     volumes:
       - ollama:/root/.ollama
 
+  # WSL: Ollama's ROCm build lacks librocdxg (the bridge to /dev/dxg). Copy it from our image into a volume.
+  rocdxg:
+    profiles: [wsl]
+    image: jsimons/image-infrence-server:amd
+    user: root
+    entrypoint: ["sh", "-c", "cp /opt/rocm/lib/librocdxg.so.1.2.2 /out/librocdxg.so.1 && cp /out/librocdxg.so.1 /out/librocdxg.so"]
+    volumes:
+      - rocdxg:/out
+
+  ollama-wsl:
+    <<: *stack
+    profiles: [wsl]
+    image: ollama/ollama:0.40.16-rocm
+    depends_on:
+      rocdxg: { condition: service_completed_successfully }
+    devices:
+      - /dev/dxg
+    ports:
+      - "${STACK_BIND:-127.0.0.1}:${OLLAMA_PORT:-11434}:11434"
+    environment:
+      HSA_ENABLE_DXG_DETECTION: "1"
+      # Ollama's bundled ROCm 7.2 runtime finds librocdxg here, next to the WSL driver libraries.
+      LD_LIBRARY_PATH: /usr/lib/wsl/lib:/opt/rocdxg:/usr/lib/ollama/rocm_v7_2
+    volumes:
+      - ollama:/root/.ollama
+      - rocdxg:/opt/rocdxg:ro
+      - /usr/lib/wsl:/usr/lib/wsl:ro
+
 volumes:
   ollama:
+  rocdxg:
   models:
     name: inference-models  # fixed name: containers for other GPUs share the downloads

@@ -30,3 +30,8 @@
   when a marked model fails to load from the cache.
 - **2026-11-10** — Qwen-Image needs `torchvision` (Qwen3VL processor). The NVIDIA image only had torch: 502 after
   the full download. Pin torchvision next to torch in the Dockerfile.
+- **2026-11-30** — `docker cp` of `/opt/rocm/lib/librocdxg.so.1` (a symlink) failed with a doubled path; copy the
+  real file `librocdxg.so.1.2.2`. Without librocdxg, Ollama's ROCm build segfaults in `--list-devices` under WSL
+  and falls back to the CPU.
+- **2026-11-30** — Docker Desktop's `com.docker.backend` (image unpacking) runs on Windows, outside the
+  `.wslconfig` `processors=` limit: a 46 GB pull can still take the whole CPU.

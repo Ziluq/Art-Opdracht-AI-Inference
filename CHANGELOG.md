@@ -1,6 +1,15 @@
 # Changelog
 Newest version at the top. One version per shipped change, numbered V1, V2, V3, ...
 
+## V8 - 2026-11-30
+- Ollama in Docker on AMD via WSL (was: Windows app). `compose.amd.yaml` profile `wsl`: new one-shot service
+  `rocdxg` copies `librocdxg.so.1.2.2` from `jsimons/image-infrence-server:amd` into volume `rocdxg`; new service
+  `ollama-wsl` (`ollama/ollama:0.40.16-rocm`, `/dev/dxg`, `/usr/lib/wsl`, `HSA_ENABLE_DXG_DETECTION=1`,
+  `LD_LIBRARY_PATH` with `/opt/rocdxg`). Ollama bundles ROCm 7.2 like our image, so the same librocdxg fits.
+  README "Hele stack" and "AMD op Windows" updated (port 8001 when the backend runs on the same machine).
+- Check: `docker compose -f compose.amd.yaml --profile wsl logs ollama-wsl | grep "inference compute"` shows
+  `library=ROCm ... AMD Radeon RX 7800 XT`; `ollama ps` shows `100% GPU` for qwen3-vl:2b.
+
 ## V7 - 2026-11-10
 - SSL is done by a proxy or tunnel in front of the node. The compose files run the server on plain HTTP
   (`ALLOW_HTTP=1`), mount no certificates and bind every port, the inference server too, to `STACK_BIND`

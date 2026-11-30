@@ -6,8 +6,10 @@
 - Two compose files, both pull from Docker Hub (no `build:`), picked per machine with `COMPOSE_FILE` in `.env`:
   - `compose.nvidia.yaml` — `inference` + `ollama` + `ai-toolkit`, no profiles. ai-toolkit is CUDA-only
     (driver >= 580), `AI_TOOLKIT_AUTH` required.
-  - `compose.amd.yaml` — profile `linux` (`inference` + `ollama` rocm) or `wsl` (`inference-wsl` only; Ollama
-    as Windows app). One `:amd` image for both: librocdxg only acts with `HSA_ENABLE_DXG_DETECTION=1`.
+  - `compose.amd.yaml` — profile `linux` (`inference` + `ollama` rocm) or `wsl` (`inference-wsl` + `rocdxg`
+    one-shot + `ollama-wsl`; the user wants everything in Docker, no Windows app). `rocdxg` copies librocdxg from
+    our image into a volume; Ollama's bundled ROCm 7.2 loads it via `LD_LIBRARY_PATH` (tested 2026-11-30, 100% GPU).
+    One `:amd` image for both: librocdxg only acts with `HSA_ENABLE_DXG_DETECTION=1`.
     Native Linux with librocdxg inside is untested.
 - Images `jsimons/image-infrence-server:nvidia` / `:amd` (spelling as the user chose it), built and pushed by
   `push-nvidia.bat` / `push-amd.bat` (AMD build args live there now). `.bat` files are CRLF (`.gitattributes`).
