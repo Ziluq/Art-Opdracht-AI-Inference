@@ -35,3 +35,6 @@
   and falls back to the CPU.
 - **2026-11-30** — Docker Desktop's `com.docker.backend` (image unpacking) runs on Windows, outside the
   `.wslconfig` `processors=` limit: a 46 GB pull can still take the whole CPU.
+- **2026-12-11** — Writing a file through the Bash tool (heredoc, python, sed) can join a trailing `\` and the
+  newline into spaces: README shell commands lost their line breaks that way. Use the Edit tool for lines
+  ending in `\`, and check with `grep ... | cat -A`.

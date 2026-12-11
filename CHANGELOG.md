@@ -1,6 +1,20 @@
 # Changelog
 Newest version at the top. One version per shipped change, numbered V1, V2, V3, ...
 
+## V9 - 2026-12-11
+- README review, checked against `app/server.py`, both compose files and the running WSL stack:
+  - "Hele stack" table: Ollama on AMD Windows is "ja" (stale since V8, `ollama-wsl`).
+  - "Een eerste beeld" curl and the "AMD op Windows" torch check had lost their `\` line breaks (three
+    spaces instead); restored.
+  - "Backend op dezelfde machine": `PORT=8001` in `.env` plus `docker compose up -d`, no `-f`/`--profile`.
+  - "Starten": `AI_TOOLKIT_AUTH` only for NVIDIA; "Meerdere GPU's" only for NVIDIA and AMD Linux
+    (`inference-wsl` has no `GPU_ID`); `hf cache` note for `inference-wsl`; clearer SD 1.5 timing.
+  - "Mappen": added `ai-toolkit/` and `CHANGELOG.md`.
+- `.env.example`: `COMPOSE_PROFILES=wsl` comment said "run Ollama as the Windows app"; now server + Ollama.
+- Check: every `](#...)` link matches a heading; the README curl and torch commands ran as written on the
+  WSL stack (200 with a PNG, `True AMD Radeon RX 7800 XT`); `docker compose --env-file <PORT=8001> config`
+  publishes 8001.
+
 ## V8 - 2026-11-30
 - Ollama in Docker on AMD via WSL (was: Windows app). `compose.amd.yaml` profile `wsl`: new one-shot service
   `rocdxg` copies `librocdxg.so.1.2.2` from `jsimons/image-infrence-server:amd` into volume `rocdxg`; new service

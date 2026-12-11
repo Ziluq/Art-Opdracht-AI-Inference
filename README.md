@@ -22,6 +22,8 @@ Trainen hoort hier niet bij: dat doet de aparte `ai-toolkit`-image.
 | `.env.example` | Voorbeeld voor `.env`, met uitleg bij elke instelling |
 | `memory/` | Notities voor Claude over hoe de code in elkaar zit |
 | `.env` | Je eigen instellingen en wachtwoorden, niet in git |
+| `ai-toolkit/` | Trainingssets en getrainde LoRA's van ai-toolkit (NVIDIA), maakt compose zelf aan, niet in git |
+| `CHANGELOG.md` | Wat er per versie veranderd is |
 
 ## Starten
 
@@ -30,7 +32,7 @@ Er is een image per merk GPU op Docker Hub: `jsimons/image-infrence-server:nvidi
 gebruikt. Daarna is het overal `docker compose`, zonder `-f`.
 
 ```bash
-cp .env.example .env       # vul API_KEY en AI_TOOLKIT_AUTH in: openssl rand -hex 32
+cp .env.example .env       # vul API_KEY in, bij NVIDIA ook AI_TOOLKIT_AUTH: openssl rand -hex 32
 docker compose up -d
 curl http://localhost:8000/health
 ```
@@ -43,8 +45,8 @@ curl http://localhost:8000/health
 
 De server heet `inference` (bij AMD op Windows `inference-wsl`), bijvoorbeeld in `docker compose logs inference`.
 
-**Meerdere GPU's:** één container per GPU. De downloads worden gedeeld. Zet de servicenaam erachter,
-anders start je Ollama en ai-toolkit nog een keer op dezelfde poorten.
+**Meerdere GPU's** (NVIDIA en AMD op Linux): één container per GPU. De downloads worden gedeeld. Zet
+de servicenaam erachter, anders start je Ollama en ai-toolkit nog een keer op dezelfde poorten.
 
 ```bash
 GPU_ID=1 PORT=8001 docker compose -p gpu1 up -d inference
@@ -53,7 +55,9 @@ GPU_ID=1 PORT=8001 docker compose -p gpu1 up -d inference
 Een eerste beeld:
 
 ```bash
-curl http://localhost:8000/v1/images/generations   -H "Authorization: Bearer $API_KEY" -H "Content-Type: application/json"   -d '{"model": "stable-diffusion-v1-5/stable-diffusion-v1-5", "prompt": "a red cat", "size": "512x512"}'
+curl http://localhost:8000/v1/images/generations \
+  -H "Authorization: Bearer $API_KEY" -H "Content-Type: application/json" \
+  -d '{"model": "stable-diffusion-v1-5/stable-diffusion-v1-5", "prompt": "a red cat", "size": "512x512"}'
 ```
 
 Duurt een taak langer dan 30 seconden, dan krijg je `202` met een `id`. Vraag daarmee het resultaat op,
@@ -68,7 +72,7 @@ wachtwoord van de ai-toolkit-site.
 | Dienst | Adres | NVIDIA | AMD Linux | AMD Windows |
 |---|---|---|---|---|
 | Inference server | `http://localhost:8000` | ja | ja | ja |
-| Ollama | `http://localhost:11434` | ja | ja | nee |
+| Ollama | `http://localhost:11434` | ja | ja | ja |
 | ai-toolkit | `http://localhost:8675` | ja, driver 580 of nieuwer | nee | nee |
 
 - **Alleen lokaal.** Alle poorten luisteren standaard alleen op `127.0.0.1`, zie [SSL](#ssl-via-een-proxy).
@@ -143,7 +147,7 @@ krijgt dan `job_not_found` en kan de aanvraag nog eens sturen.
 Modellen blijven op het volume `inference-models` staan. Handmatig opruimen:
 
 ```bash
-docker compose exec inference hf cache ls
+docker compose exec inference hf cache ls       # AMD op Windows: inference-wsl
 docker compose exec inference hf cache rm model/<eigenaar>/<naam>
 ```
 
@@ -592,17 +596,18 @@ kaart van [AMD's WSL-lijst](https://rocm.docs.amd.com/projects/radeon-ryzen/en/l
 ```bash
 # in .env: COMPOSE_FILE=compose.amd.yaml en COMPOSE_PROFILES=wsl
 docker compose up -d
-docker compose exec inference-wsl python3 -c   "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
+docker compose exec inference-wsl python3 -c \
+  "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
 ```
 
 **In Git Bash:** zet eerst `export MSYS_NO_PATHCONV=1`, anders verminkt die de paden.
 
 **Om te testen, niet voor productie.** Gebruik een klein model dat ruim op de kaart past, zoals
-`stable-diffusion-v1-5/stable-diffusion-v1-5`. Daarmee duurt een beeld van 512x512 ongeveer 4 seconden
-op een RX 7800 XT (2,3 s gemeten op 2026-11-30, de eerste keer ~4 min door de download).
+`stable-diffusion-v1-5/stable-diffusion-v1-5`. Daarmee duurt een beeld van 512x512 op een RX 7800 XT
+2 tot 4 seconden (2,3 s gemeten op 2026-11-30). De eerste keer duurt het ongeveer 4 minuten door de download.
 
-**Backend op dezelfde machine:** die gebruikt poort 8000 al. Start deze stack dan met
-`PORT=8001 docker compose -f compose.amd.yaml --profile wsl up -d` en zet in de backend `INFERENCE_PORT=8001`.
+**Backend op dezelfde machine:** die gebruikt poort 8000 al. Zet dan `PORT=8001` in `.env`, start met
+`docker compose up -d` en zet in de backend `INFERENCE_PORT=8001`.
 
 - **Te groot model:** FLUX.2 klein 4B (ongeveer 16 GB) past niet helemaal op 16 GB. Dan moet er per
   beeld gekopieerd worden, en via WSL gaat dat met maar 0,13 GB/s, dus duurt een beeld ongeveer 110
